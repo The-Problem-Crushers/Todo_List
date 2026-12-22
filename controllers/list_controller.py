@@ -6,7 +6,7 @@ None on success.
 """
 from controllers.auth_controller import current_user
 from models import item_model, list_model
-from models.audit_logs import log_event
+from services import audit
 
 MAX_NAME_LENGTH = 100
 
