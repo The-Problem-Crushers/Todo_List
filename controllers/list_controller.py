@@ -60,7 +60,7 @@ def delete_list(list_id):
         return ERROR_LOGIN
     if not list_model.delete_list(user["_id"], list_id):
         return ERROR_NOT_FOUND
-    log_event("list_deleted", user["_id"], list_id=str(list_id))
+    audit.log_event(user["_id"], "list.delete", "list", list_id)
     return None
 
 
