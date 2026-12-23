@@ -109,6 +109,7 @@ def login(email: str, password: str) -> tuple[bool, dict | str]:
             "name": raw_user.get("name", ""),
         }
         token = generate_session_token()
+        st.query_params["session"] = str(token)
         user_model.create_session(user["_id"], hash_token(token), session_expiry())
         st.session_state["session_token"] = token
         st.session_state["user"] = user

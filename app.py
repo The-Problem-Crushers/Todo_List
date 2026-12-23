@@ -80,37 +80,50 @@ def _clear_auth_state():
 def _restore_session() -> dict | None:
     """
     Called on EVERY rerun, before routing.
-    Order:
     1. If user already in session_state -> return it (fast path, no DB hit)
     2. Else if token in session_state -> validate it
     3. Else if token in URL (?session=) -> validate it, restore session_state
     4. Else -> None (show login)
-    Returns user dict or None.
     """
-    # 1. Fast path - already logged in this rerun
     user = st.session_state.get("user")
     if user:
-        return user
+        normalised = _normalise_user(user)
+        st.session_state["user"] = normalised
+        return normalised
 
-    # 2. Token in memory (e.g. just logged in, before rerun cleared it - rare)
     token = st.session_state.get("session_token")
-    
+    from_query = False
+
+    if not token:
+        query_token = st.query_params.get("session")
+        if isinstance(query_token, list):
+            query_token = query_token[0] if query_token else None
+        if query_token:
+            token = str(query_token)
+            from_query = True
+
     if not token:
         return None
-    # Validate against DB: checks revoked + expired + user exists
-    from controllers import auth_controller as ac
-    restored_user = ac.validate_session(str(token))
-    if not restored_user:
-        # Token invalid / expired / revoked - clean up URL + state
-        st.session_state["session_token"] = None
-        st.session_state["user"] = None
-    
+
+    if auth_controller is None:
         return None
 
-    # Success - restore both so next rerun hits fast path
-    st.session_state["session_token"] = token
-    st.session_state["user"] = restored_user
-    return restored_user
+    restored_user = auth_controller.validate_session(str(token))
+    if not restored_user:
+        st.session_state["session_token"] = None
+        st.session_state["user"] = None
+        if "session" in st.query_params:
+            del st.query_params["session"]
+        return None
+
+    normalised_user = _normalise_user(restored_user)
+    st.session_state["session_token"] = str(token)
+    st.session_state["user"] = normalised_user
+    if from_query:
+        st.query_params["session"] = str(token)
+
+    return normalised_user
+
 
 def _normalise_user(user: dict) -> dict:
     """Ensure user has string _id, name, email - views/controllers expect strings."""
@@ -151,16 +164,16 @@ def _handle_logout():
     """Called from sidebar. Revokes DB session, clears state, reruns to login."""
     try:
         if auth_controller is not None:
-            # Contract: logout() revokes token in DB
             auth_controller.logout()
     except Exception as e:
         print(f"[app] logout error: {e}")
     finally:
-        # Always clear locally even if DB revoke fails
         st.session_state.clear()
+        if "session" in st.query_params:
+            del st.query_params["session"]
         _init_session_state()
         st.rerun()
-
+      
 # ============================================================
 # MAIN
 # ============================================================
@@ -174,18 +187,6 @@ def main():
     )
 
     _init_session_state()
-
-    # --- Dev health check: if a teammate hasn't pushed, show it clearly ---
-    missing = _check_controllers()
-    if missing and st.session_state.get("user") is None:
-        # Only block if auth itself is missing - otherwise dashboard can still render
-        if auth_controller is None or render_auth_view is None:
-            st.title("✅ To-Do List")
-            st.error("App is still being assembled. Missing modules:")
-            for m in missing:
-                st.code(m)
-            st.info("Dumisani: Check that all feature branches are merged into dev.")
-            st.stop()
 
     # --- Routing: Auth vs Dashboard ---
     user = _restore_session()
@@ -217,11 +218,7 @@ def main():
         st.divider()
         st.caption("The Problem Crushers • Warm-Up")
         # Dev only: show controller health if something is missing
-        if missing:
-            with st.expander("⚠️ Dev: Missing Modules", expanded=False):
-                for m in missing:
-                    st.code(m)
-
+        
     # --- Dashboard ---
     if render_dashboard_view is None:
         st.error("Dashboard view missing. Please contact CS Junior / Dumisani.")
