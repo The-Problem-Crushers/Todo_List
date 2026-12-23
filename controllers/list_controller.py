@@ -1,72 +1,113 @@
-"""Create, show, rename and delete lists.
+# controllers/list_controller.py
+# OWNER: CS Postgrad
+# RULE: No MongoClient, no get_db(), no _lists() here. Model only.
+# RULE: Every function takes owner_id. Every return (True, data) / (False, "UI error")
+# RULE: No Streamlit UI here.
 
-Each function finds the logged-in user itself, so no page can ask for another
-user's data. The functions that change something return an error message, or
-None on success.
-"""
-from controllers.auth_controller import current_user
-from models import item_model, list_model
-from models.audit_logs import log_event
+from bson import ObjectId
+from models import list_model
+from services.audit import log_list_create, log_list_rename, log_list_delete
+from services.security import is_valid_list_name
 
-MAX_NAME_LENGTH = 100
-
-ERROR_LOGIN = "Please log in"
-ERROR_EMPTY = "List name is required"
-ERROR_TOO_LONG = f"List name must be {MAX_NAME_LENGTH} characters or fewer"
-ERROR_NOT_FOUND = "List not found"
-
-
-def get_lists():
-    """Return the user's lists, each with an "open_count". Empty if signed out."""
-    user = current_user()
-    if user is None:
+def get_lists(owner_id: str) -> list[dict]:
+    if not owner_id:
         return []
-    counts = item_model.count_open_items(user["_id"])
-    return [
-        {**todo_list, "open_count": counts.get(todo_list["_id"], 0)}
-        for todo_list in list_model.get_lists(user["_id"])
-    ]
+    try:
+        return list_model.get_lists(str(owner_id))
+    except Exception as e:
+        print(f"[list_controller] get_lists failed: {e}")
+        return []
 
+def get_list(list_id: str, owner_id: str) -> dict | None:
+    if not list_id or not owner_id:
+        return None
+    try:
+        return list_model.get_list(str(list_id), str(owner_id))
+    except Exception as e:
+        print(f"[list_controller] get_list failed: {e}")
+        return None
 
-def create_list(name):
-    user = current_user()
-    if user is None:
-        return ERROR_LOGIN
+def get_counts_for_lists(owner_id: str) -> dict[str, dict]:
+    if not owner_id:
+        return {}
+    try:
+        return list_model.get_counts_for_lists(str(owner_id))
+    except Exception as e:
+        print(f"[list_controller] get_counts failed: {e}")
+        return {}
+
+def create_list(owner_id: str, name: str) -> tuple[bool, dict | str]:
+    if not owner_id:
+        return False, "Please log in again."
     name = (name or "").strip()
-    error = _name_error(name)
-    if error:
-        return error
-    list_model.create_list(user["_id"], name)
-    return None
+    if not is_valid_list_name(name):
+        return False, "List name must be 1-100 characters."
+    try:
+        lst = list_model.create_list(str(owner_id), name)
+        if isinstance(lst, ObjectId):  # Defensive - old model bug
+            lst = list_model.get_list(str(lst), str(owner_id))
+            if not lst:
+                return False, "List created but could not be loaded. Please refresh."
+        if not isinstance(lst, dict):
+            return False, "Could not create list. Please try again."
+        try:
+            log_list_create(str(owner_id), str(lst.get("_id", "")), lst.get("name", ""))
+        except Exception:
+            pass
+        return True, lst
+    except ValueError as e:
+        return False, str(e)
+    except ConnectionError:
+        return False, "Database not connected. Please try again."
+    except Exception as e:
+        print(f"[list_controller] create_list failed: {e}")
+        return False, "Could not create list. Please try again."
 
+def rename_list(list_id: str, owner_id: str, new_name: str) -> tuple[bool, str]:
+    if not list_id or not owner_id:
+        return False, "List not found."
+    new_name = (new_name or "").strip()
+    if not is_valid_list_name(new_name):
+        return False, "List name must be 1-100 characters."
+    try:
+        old = list_model.get_list(str(list_id), str(owner_id))
+        if not old:
+            return False, "List not found."
+        if old.get("name") == new_name:
+            return True, "No changes."
+        ok = list_model.rename_list(str(list_id), str(owner_id), new_name)
+        if not ok:
+            return False, "List not found."
+        try:
+            log_list_rename(str(owner_id), str(list_id), old.get("name", ""), new_name)
+        except Exception:
+            pass
+        return True, "List renamed."
+    except ValueError as e:
+        return False, str(e)
+    except ConnectionError:
+        return False, "Database not connected. Please try again."
+    except Exception as e:
+        print(f"[list_controller] rename_list failed: {e}")
+        return False, "Could not rename list."
 
-def rename_list(list_id, name):
-    user = current_user()
-    if user is None:
-        return ERROR_LOGIN
-    name = (name or "").strip()
-    error = _name_error(name)
-    if error:
-        return error
-    if not list_model.rename_list(user["_id"], list_id, name):
-        return ERROR_NOT_FOUND
-    return None
-
-
-def delete_list(list_id):
-    """Delete a list and its items. The page must ask for confirmation first."""
-    user = current_user()
-    if user is None:
-        return ERROR_LOGIN
-    if not list_model.delete_list(user["_id"], list_id):
-        return ERROR_NOT_FOUND
-    log_event("list_deleted", user["_id"], list_id=str(list_id))
-    return None
-
-
-def _name_error(name):
-    if not name:
-        return ERROR_EMPTY
-    if len(name) > MAX_NAME_LENGTH:
-        return ERROR_TOO_LONG
-    return None
+def delete_list(list_id: str, owner_id: str) -> tuple[bool, str]:
+    if not list_id or not owner_id:
+        return False, "List not found."
+    try:
+        old = list_model.get_list(str(list_id), str(owner_id))
+        if not old:
+            return False, "List not found."
+        ok = list_model.delete_list(str(list_id), str(owner_id))
+        if not ok:
+            return False, "List not found."
+        try:
+            log_list_delete(str(owner_id), str(list_id), old.get("name", ""))
+        except Exception:
+            pass
+        return True, "List deleted."
+    except ConnectionError:
+        return False, "Database not connected. Please try again."
+    except Exception as e:
+        print(f"[list_controller] delete_list failed: {e}")
+        return False, "Could not delete list."

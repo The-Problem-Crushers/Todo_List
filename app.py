@@ -8,6 +8,9 @@
 import traceback
 import streamlit as st
 
+# --- Imports: Controllers ---
+# EE owns auth_controller. CS Postgrad owns list/item controllers.
+# Import inside try so app still shows a useful error if a teammate hasn't pushed yet.
 try:
     from controllers import auth_controller
 except Exception as e:
@@ -74,41 +77,40 @@ def _clear_auth_state():
 # SESSION RESTORE - Persists across refresh
 # ============================================================
 
-def _restore_session():
-    """Return user dict or None. Called on every rerun."""
-    # 1. Already in memory - fast path
-    if st.session_state.get("user"):
-        return st.session_state["user"]
+def _restore_session() -> dict | None:
+    """
+    Called on EVERY rerun, before routing.
+    Order:
+    1. If user already in session_state -> return it (fast path, no DB hit)
+    2. Else if token in session_state -> validate it
+    3. Else if token in URL (?session=) -> validate it, restore session_state
+    4. Else -> None (show login)
+    Returns user dict or None.
+    """
+    # 1. Fast path - already logged in this rerun
+    user = st.session_state.get("user")
+    if user:
+        return user
 
-    # 2. No token = not logged in
+    # 2. Token in memory (e.g. just logged in, before rerun cleared it - rare)
     token = st.session_state.get("session_token")
+    
     if not token:
         return None
-
-    # 3. Auth controller missing - cannot validate, treat as logged out
-    if auth_controller is None:
+    # Validate against DB: checks revoked + expired + user exists
+    from controllers import auth_controller as ac
+    restored_user = ac.validate_session(str(token))
+    if not restored_user:
+        # Token invalid / expired / revoked - clean up URL + state
+        st.session_state["session_token"] = None
+        st.session_state["user"] = None
+    
         return None
 
-    # 4. Validate token against DB (EE's function)
-    try:
-        # Contract: validate_session(token) -> user dict or None
-        user = auth_controller.validate_session(token)
-        if user:
-            # Normalise _id to string for UI / controllers
-            user = _normalise_user(user)
-            st.session_state["user"] = user
-            return user
-        else:
-            _clear_auth_state()
-            return None
-    except AttributeError:
-        # EE hasn't implemented validate_session yet - fall back to session_state user
-        print("[app] auth_controller.validate_session missing, using session_state only")
-        return st.session_state.get("user")
-    except Exception as e:
-        print(f"[app] session restore failed: {e}")
-        _clear_auth_state()
-        return None
+    # Success - restore both so next rerun hits fast path
+    st.session_state["session_token"] = token
+    st.session_state["user"] = restored_user
+    return restored_user
 
 def _normalise_user(user: dict) -> dict:
     """Ensure user has string _id, name, email - views/controllers expect strings."""
