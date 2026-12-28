@@ -3,15 +3,15 @@
 
 ## Live URL
 
-ADD_YOUR_STREAMLIT_URL_HERE
+https://problem-crushers-todolist.streamlit.app/
 
 ## Repository
 
-ADD_YOUR_GITHUB_URL_HERE
+https://github.com/The-Problem-Crushers/Todo_List
 
 ## Demo Video (Optional, max 3 min)
 
-ADD_YOUR_VIDEO_URL_HERE
+https://youtube.com/shorts/fgnY9O_R-u8?si=9a3KZeA7dmtf9EHF
 
 ## Test Account for Judges
 
@@ -19,8 +19,8 @@ Use this account to start straight away.
 It has at least one list, with a mix
 of done and open items.
 
-Email: judge@atf.com
-Password: Test123%
+Email: judge@test.com
+Password: Demo1234
 
 Do NOT delete this account.
 Do NOT change its password before judging.
