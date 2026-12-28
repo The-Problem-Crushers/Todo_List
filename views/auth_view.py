@@ -34,7 +34,6 @@ def render_auth_view():
 
     # --- Footer help ---
     st.divider()
-    st.caption("Test account for judges: judge@problemcrushers.com / Judge1234!")
     st.caption("Your lists are private. No one else can see them.")
 
 def _render_login():
