@@ -67,7 +67,7 @@ def render_dashboard_view(user, list_controller=None, item_controller=None):
                 label = f"{'👉 ' if is_selected else ''}{lst['name']}  •  {badge}"
                 if st.button(label, key=f"list_{lid}", use_container_width=True, type="primary" if is_selected else "secondary"):
                     st.session_state.selected_list_id = lid
-                    st.session_state.editing_list_id = None
+                    st.session_state.editing_list_id = None                  
                     st.rerun()
 
         st.divider()
@@ -168,6 +168,7 @@ def render_dashboard_view(user, list_controller=None, item_controller=None):
             due_str = due.isoformat() if isinstance(due, date) else None
             ok, result = item_controller.create_item(selected_id, owner_id, new_text.strip(), due_str)
             if ok:
+                success_box("Task created successfully")
                 st.rerun()
             else:
                 error_box(result if isinstance(result, str) else "Could not add item.")
@@ -240,6 +241,7 @@ def render_dashboard_view(user, list_controller=None, item_controller=None):
             if checked != is_done:
                 ok, _ = item_controller.toggle_item(iid, selected_id, owner_id)
                 if ok:
+                    success_box("Item updated")
                     st.rerun()
                 else:
                     error_box("Could not update item.")
@@ -249,14 +251,15 @@ def render_dashboard_view(user, list_controller=None, item_controller=None):
             st.markdown(render_item_row_text(item))
 
         with c_edit:
-            if st.button("✏️", key=f"edit_{iid}", use_container_width=True):
+            if st.button("✏️ edit", key=f"edit_{iid}", use_container_width=True):
                 st.session_state.editing_item_id = iid
                 st.rerun()
 
         with c_del:
-            if confirm_delete("Delete Item", f"del_item_{iid}"):
+            if confirm_delete("Delete Item",f"delete_item_{iid}"):
                 ok, msg = item_controller.delete_item(iid, selected_id, owner_id)
                 if ok:
+                    success_box("Item deleted successfully")
                     st.rerun()
                 else:
                     error_box(msg if isinstance(msg, str) else "Could not delete item.")
@@ -264,7 +267,7 @@ def render_dashboard_view(user, list_controller=None, item_controller=None):
     # --- Footer: Clear Completed (stretch, only if done items exist) ---
     if done_items and hasattr(item_controller, "clear_completed"):
         st.divider()
-        if st.button("🧹 Clear Completed", use_container_width=True):
+        if confirm_delete("🧹 Clear Completed", "Remove all items marked done?"):
             ok, msg = item_controller.clear_completed(selected_id, owner_id)
             if ok:
                 success_box("Completed items cleared.")
